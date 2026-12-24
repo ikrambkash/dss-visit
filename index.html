@@ -62,6 +62,10 @@ fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:16px 0;min-w
 .post{border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:16px}.post>div{padding:12px 16px}
 .post .ph{padding:0;aspect-ratio:4/3;background:var(--soft);display:grid;place-items:center;color:var(--mute)}.post .ph img{width:100%;height:100%;object-fit:cover;display:block}
 .like{background:none;border:2px solid #dcbccb;border-radius:24px;min-height:46px;padding:0 18px;font-weight:600}.like[aria-pressed=true]{background:var(--main);border-color:var(--main);color:#fff}
+.pair{display:flex;gap:10px;margin-top:12px}.pair .big{margin:0;min-height:48px;font-size:16px}
+.agent.row{display:flex;justify-content:space-between;align-items:center;gap:12px}.agent.row>span{min-width:0}.agent.row strong{font-size:26px;color:var(--deep)}.agent.on{border:2px solid var(--main);background:var(--soft)}
+.off{opacity:.7;background:#faf7f8}details{margin-top:6px}summary{min-height:44px;display:flex;align-items:center;color:var(--deep);font-weight:600;cursor:pointer}main a{color:var(--deep);font-weight:600}
+[data-pic] img{max-width:100%;border-radius:12px;margin-top:8px}.post .ph img{margin:0;border-radius:0}
 </style>
 </head>
 <body>
@@ -80,7 +84,7 @@ var store = {                                             // the demo never touc
 var S = { ses: store.get('ses'), data: store.get('data'), queue: store.get('queue') || [], tab: 'home', view: 'all', dss: '', dso: '', feed: store.get('feed'), find: '', note: '' };
 
 if (S.data && !S.data.seen) S.data = null;                 // saved by an older version
-var LABEL = { DM: 'DM', DCM: 'DCM' };
+var LABEL = { DM: 'DM', DCM: 'DCM', TM: 'TM' };
 
 /* ---------- small helpers ---------- */
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -178,13 +182,13 @@ function demo(action, b) {
       }
       ds.push({ dss: 'DSS-T1', id: 'DSO-T' + i, name: 'Test DSO ' + i, kpi: sum(m) });
     }
-    demoData = { ok: true, ver: 'demo', role: 'DSS', team: [], seen: {}, asOf: stamp(Date.now()), validDistance: 50, dss: { id: 'DSS-T1', name: 'Test DSS One', kpi: sum(ds) }, dsos: ds, agents: ag, visits: [] };
+    demoData = { ok: true, ver: 'demo', role: 'DSS', team: [], houses: [], seen: {}, asOf: stamp(Date.now()), validDistance: 50, dss: { id: 'DSS-T1', name: 'Test DSS One', kpi: sum(ds) }, dsos: ds, agents: ag, visits: [] };
   }
   return JSON.parse(JSON.stringify(demoData));
 }
 
 /* ---------- sync ---------- */
-var ICON = { home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', agents: 'M4 10v11h16V10M2 10l3-7h14l3 7zM9 21v-6h6v6', visits: 'M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11zM9.5 10l2 2 3.5-4', feed: 'M8 21h8M12 17v4M6 3h12v6a6 6 0 01-12 0zM6 5H3v2a3 3 0 003 3M18 5h3v2a3 3 0 01-3 3' };
+var ICON = { home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', agents: 'M4 10v11h16V10M2 10l3-7h14l3 7zM9 21v-6h6v6', visits: 'M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11zM9.5 10l2 2 3.5-4', tm: 'M9 4h6v3H9zM15 5h4v16H5V5h4M9 12l2 2 4-4M9 18h6', feed: 'M8 21h8M12 17v4M6 3h12v6a6 6 0 01-12 0zM6 5H3v2a3 3 0 003 3M18 5h3v2a3 3 0 01-3 3' };
 var syncing = false, again = false, fresh = 0;
 function takeData(d) {
   if (!d.agents) d.agents = S.data.agents;                 // the server skips the list when it has not changed
@@ -246,13 +250,14 @@ function draw() {
     (S.note ? '<div class="msg warn" role="status">' + esc(S.note) + '</div>' : '') +
     (q.length ? '<div class="msg warn">' + bn(q.length) + 'টা ভিজিট পাঠানো বাকি। ইন্টারনেট এলে "রিফ্রেশ" চাপুন।</div>' : '');
   if (!S.data) h += '<div class="card">তথ্য আসছে…</div>';
-  else h += S.agent ? agentPage() : S.tab === 'feed' ? feedPage() : S.tab === 'home' ? home() : S.tab === 'agents' ? agents() : history(q);
-  h += '</main><nav>' + [['home', 'হোম'], ['agents', 'এজেন্ট'], ['visits', 'ভিজিট'], ['feed', 'ফিড']].map(function (t) {
+  else h += S.agent ? agentPage() : S.tab === 'tm' ? tmPage() : S.tab === 'feed' ? feedPage() : S.tab === 'home' ? home() : S.tab === 'agents' ? agents() : history(q);
+  h += '</main><nav>' + [['home', 'হোম'], ['agents', 'এজেন্ট'], ['visits', 'ভিজিট'], ['feed', 'ফিড']].concat(S.data && S.data.role === 'TM' ? [['tm', 'তদারকি']] : []).map(function (t) {
     return '<button data-tab="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICON[t[0]] + '"/></svg>' + t[1] + '</button>';
   }).join('') + '</nav>';
   app.innerHTML = h;
-  on('[data-tab]', 'click', function () { S.tab = this.dataset.tab; S.agent = null; S.done = ''; draw(); scrollTo(0, 0); if (S.tab === 'feed' && (feedOld || Date.now() - feedAt > 60000)) loadFeed(); });
-  on('#ref', 'click', function () { if (document.activeElement) document.activeElement.blur(); this.disabled = true; this.textContent = 'আসছে…'; S.done = ''; sync().then(function () { if (S.tab === 'feed') return loadFeed(); }); });
+  on('[data-tab]', 'click', function () { S.tab = this.dataset.tab; S.agent = null; S.done = ''; draw(); scrollTo(0, 0); if (S.tab === 'tm') loadTm(); if (S.tab === 'feed' && (feedOld || Date.now() - feedAt > 60000)) loadFeed(); });
+  on('#ref', 'click', function () { if (document.activeElement) document.activeElement.blur(); this.disabled = true; this.textContent = 'আসছে…'; S.done = ''; sync().then(function () { if (S.tab === 'tm') return loadTm(); if (S.tab === 'feed') return loadFeed(); }); });
+  if (S.tab === 'tm') tmEvents();
   on('#more', 'click', function () { this.disabled = true; loadFeed(true); });
   on('[data-like]', 'click', toggleLike);
   if (S.tab === 'feed' && !S.agent) loadPics();
@@ -285,7 +290,7 @@ function login() {
     api(action, { phone: ph, pin: pin }).then(function (r) {
       if (S.data && S.data.dss.id !== r.dssId) { S.data = null; store.set('data', null); }
       S.ses = { token: r.token, dssId: r.dssId, name: r.name }; store.set('ses', S.ses);
-      S.tab = 'home'; S.view = 'all'; S.dss = S.dso = ''; S.agent = null; S.form = false; S.feed = null; store.set('feed', null); feedAt = 0; pics = {}; picAsked = {};
+      S.tab = 'home'; S.view = 'all'; S.dss = S.dso = ''; S.agent = null; S.form = false; S.feed = null; S.tm = null; S.day = ''; S.who = ''; store.set('feed', null); feedAt = 0; pics = {}; picAsked = {};
       if (r.data) takeData(r.data);
       draw(); if (!r.data || S.queue.length) sync();
     }).catch(function (e) { say(e.message || 'সমস্যা হয়েছে', 'bad'); $('#in').disabled = false; });
@@ -298,7 +303,7 @@ function logout() {
   var left = S.queue.some(function (q) { return q.dss === S.ses.dssId; });
   if (!confirm(left ? 'কিছু ভিজিট পাঠানো বাকি। এই ফোনেই থাকবে, আবার লগইন করলে যাবে। বের হবেন?' : 'বের হবেন?')) return;
   api('logout').catch(function () {});
-  S.ses = null; S.data = null; S.agent = null; S.feed = null; pics = {}; picAsked = {}; store.set('ses', null); store.set('data', null); store.set('feed', null); dropPics(); draw();
+  S.ses = null; S.data = null; S.agent = null; S.feed = null; S.tm = null; pics = {}; picAsked = {}; store.set('ses', null); store.set('data', null); store.set('feed', null); dropPics(); draw();
 }
 function kpis(k) {
   return '<div class="grid">' + Object.keys(P).map(function (p) {
@@ -309,13 +314,14 @@ function kpis(k) {
   }).join('') + '</div>';
 }
 function home() {
-  var d = S.data, boss = d.role !== 'DSS', o = d.team.concat(d.dsos).filter(function (x) { return x.id === S.view; })[0];
+  var d = S.data, boss = d.role !== 'DSS', o = (d.houses || []).concat(d.team, d.dsos).filter(function (x) { return x.id === S.view; })[0];
   var opt = function (x) { return '<option value="' + esc(x.id) + '"' + (o === x ? ' selected' : '') + '>' + esc(x.name) + '</option>'; };
   var today = stamp(Date.now()).slice(0, 10), seen = {};
   d.visits.forEach(function (v) { if (v.at.slice(0, 10) === today) seen[v.wallet] = 1; });
   S.queue.forEach(function (q) { if (q.dss === S.ses.dssId && stamp(q.visit.at).slice(0, 10) === today) seen[q.visit.wallet] = 1; });
   return '<div class="today"><span>আজ দোকানে গেছেন</span><b>' + bn(Object.keys(seen).length) + 'টা</b></div>' +
-    '<label class="f" style="margin-top:0"><span>কার হিসাব দেখবেন</span><select id="view"><option value="all">' + (boss ? 'পুরো হাউস' : 'আমার মোট') + '</option>' +
+    '<label class="f" style="margin-top:0"><span>কার হিসাব দেখবেন</span><select id="view"><option value="all">' + (d.role === 'TM' ? 'পুরো টেরিটরি' : boss ? 'পুরো হাউস' : 'আমার মোট') + '</option>' +
+    (d.role === 'TM' ? '<optgroup label="হাউস">' + d.houses.map(opt).join('') + '</optgroup>' : '') +
     (boss ? '<optgroup label="DSS">' + d.team.map(opt).join('') + '</optgroup>' + d.team.map(function (t) { return '<optgroup label="' + esc(t.name) + ' এর DSO">' + d.dsos.filter(function (x) { return x.dss === t.id; }).map(opt).join('') + '</optgroup>'; }).join('') :
     d.dsos.map(opt).join('')) +
     '</select></label>' + kpis((o || d.dss).kpi) + '<button class="big alt" id="out">লগ আউট</button>';
@@ -455,6 +461,64 @@ function toggleLike() {
   function flip() { p.liked = !p.liked; p.likes += p.liked ? 1 : -1; btn.setAttribute('aria-pressed', p.liked); btn.textContent = likeText(p); }
   flip(); btn.disabled = true;
   api('like', { id: id, on: p.liked }).catch(flip).then(function () { btn.disabled = false; });
+}
+
+/* ---------- TM: who went where, new locations, fake visits ---------- */
+function loadTm() {
+  var day = S.day || stamp(Date.now()).slice(0, 10); S.day = day;
+  return api('day', { day: day }).then(function (r) { if (S.day === day) { S.tm = r; S.tmErr = ''; } }).catch(function (e) {
+    if (e.code === 'AUTH') { S.ses = null; store.set('ses', null); S.loginMsg = e.message; } else S.tmErr = e.message || 'সমস্যা হয়েছে';
+  }).then(function () { if (S.form) return; if (document.activeElement) document.activeElement.blur(); if (S.tab === 'tm' || !S.ses) draw(); });
+}
+function tmPage() {
+  var t = S.tm, h = (S.tmErr ? '<div class="msg warn">' + esc(S.tmErr) + '</div>' : '');
+  if (!t) return h || '<div class="card">তথ্য আসছে…</div>';
+  h += '<h2>নতুন লোকেশন ' + (t.waiting.length ? '(' + bn(t.waiting.length) + ')' : '') + '</h2>' + (t.waiting.length ? '' : '<p class="mute">অনুমোদনের জন্য কিছু নেই।</p>') +
+    t.waiting.slice(0, 20).map(function (w) {
+      return '<div class="card"><b>' + esc(w.shop) + '</b><div class="mute">' + esc(w.wallet) + ' · ' + esc(w.name) + ' · ' + bn(w.at) + '</div><div>' +
+        (w.distance === '' ? 'আগে লোকেশন ছিল না' : 'আগের জায়গা থেকে ' + num(w.distance) + ' মিটার দূরে') + ' · <a target="_blank" rel="noopener" href="https://maps.google.com/?q=' +
+        encodeURIComponent(w.lat + ',' + w.lng) + '">ম্যাপে দেখুন</a></div><div class="pair"><button class="big" data-loc="' + esc(w.id) + '" data-yes="1">অনুমোদন</button><button class="big alt" data-loc="' + esc(w.id) + '">বাতিল</button></div></div>';
+    }).join('') + (t.waiting.length > 20 ? '<p class="mute">আগে এই ২০টার সিদ্ধান্ত নিন, তারপর বাকিগুলো আসবে।</p>' : '');
+  h += '<h3>কে কয়টা দোকানে গেছে</h3><label class="f" style="margin-top:0"><span>তারিখ</span><input type="date" id="day" value="' + esc(S.day) + '" max="' + stamp(Date.now()).slice(0, 10) + '"></label><p class="mute">নামে চাপলে তার ভিজিটগুলো নিচে দেখাবে।</p>' +
+    t.people.map(function (p) {
+      return '<button class="agent row' + (S.who === p.id ? ' on' : '') + '" data-who="' + esc(p.id) + '" aria-pressed="' + (S.who === p.id) + '"><span><b>' + esc(p.name) + (LABEL[p.role] ? ' · ' + LABEL[p.role] : '') + '</b><span class="mute">' + esc(p.house) +
+        (p.far ? ' · <span class="warn">লোকেশন মেলেনি ' + bn(p.far) + 'টা</span>' : '') + '</span></span><strong>' + bn(p.shops) + '</strong></button>';
+    }).join('');
+  var l = t.visits.filter(function (v) { return !S.who || v.who === S.who; });
+  var yes = function (q, a) { return a ? '<div>' + q + ': <b>' + (a === 'Yes' ? 'হ্যাঁ' : 'না') + '</b></div>' : ''; };
+  h += '<h3 id="tmv">ভিজিটের বিস্তারিত (' + bn(l.length) + ')</h3>' + (l.length ? '' : '<p class="mute">এই দিনে কোনো ভিজিট নেই।</p>') + l.slice(0, 60).map(function (v) {
+    return '<div class="card' + (v.rejected ? ' off' : '') + '"><b>' + esc(v.shop) + '</b><div class="mute">' + esc(v.name) + ' · ' + bn(v.at.slice(11)) + ' · ' + esc(v.wallet) + '</div>' + flagText(v.flag, v.distance) +
+      (v.rejected ? '<div class="tag bad">বাদ দেওয়া হয়েছে</div>' : '') + (v.problems ? '<div>সমস্যা: ' + esc(v.problems) + '</div>' : '') +
+      '<details><summary>সব উত্তর</summary>' + yes('DSO ৭ দিন আসে', v.dso7) + yes('নতুন কমিউনিকেশন পেয়েছে', v.comm) + yes((P[v.target] || '') + ' টার্গেট জানে', v.knows) + yes('B2B ঠিক', v.b2b) + yes('POSM আছে', v.posm) +
+      '<div>ভিজিবিলিটি: <b>' + bn(v.visibility) + '</b></div>' + Object.keys(v.promise).map(function (k) { return '<div>কথা দিয়েছে, ' + P[k] + ': <b>' + num(v.promise[k]) + '</b></div>'; }).join('') + '</details>' +
+      '<div data-pic="' + esc(v.id) + '">' + (pics[v.id] ? picHtml(v) : '') + '</div><div class="pair">' + (v.rejected || pics[v.id] ? '' : '<button class="big alt" data-see="' + esc(v.id) + '">ছবি দেখুন</button>') +
+      '<button class="big alt" data-rej="' + esc(v.id) + '" data-on="' + (v.rejected ? '' : '1') + '">' + (v.rejected ? 'ফিরিয়ে আনুন' : 'বাদ দিন') + '</button></div></div>';
+  }).join('') + (l.length > 60 ? '<p class="mute">প্রথম ৬০টা দেখানো হচ্ছে। উপরে একজনের নাম বেছে নিন।</p>' : '');
+  return h;
+}
+function tmEvents() {
+  function act(btn, call) {
+    btn.disabled = true;
+    call.then(function () { feedOld = true; return loadTm(); }, function (e) { S.tmErr = e.message || 'সমস্যা হয়েছে'; draw(); scrollTo(0, 0); });
+  }
+  on('#day', 'change', function () { if (this.value) { S.day = this.value; S.who = ''; S.tm = null; draw(); loadTm(); } });
+  on('[data-who]', 'click', function () { S.who = S.who === this.dataset.who ? '' : this.dataset.who; draw(); if (S.who) $('#tmv').scrollIntoView(); });
+  on('[data-loc]', 'click', function () {
+    var yes = this.dataset.yes === '1';
+    if (confirm(yes ? 'এই দোকানের লোকেশন বদলে নতুনটা বসবে। অনুমোদন দেবেন?' : 'নতুন লোকেশনটা বাতিল করবেন?')) act(this, api('location', { id: this.dataset.loc, yes: yes }));
+  });
+  on('[data-rej]', 'click', function () {
+    var off = this.dataset.on === '1';
+    if (!off || confirm('এই ভিজিট ফিড আর র‍্যাংকিং থেকে বাদ যাবে। বাদ দেবেন?')) act(this, api('reject', { id: this.dataset.rej, on: off }));
+  });
+  on('[data-see]', 'click', function () {
+    var id = this.dataset.see, btn = this, v = S.tm.visits.filter(function (x) { return x.id === id; })[0];
+    btn.disabled = true; btn.textContent = 'ছবি আসছে…';
+    savedPic(id).then(function (b) { return b || api('photos', { ids: [id] }).then(function (r) { return r.photos[id] || ''; }); }).then(function (b) {
+      if (/^[A-Za-z0-9+\/=]+$/.test(b)) keepPic(id, b); else pics[id] = '';
+      showPic(v); btn.remove();
+    }).catch(function () { btn.disabled = false; btn.textContent = 'আবার চেষ্টা করুন'; });
+  });
 }
 
 /* ---------- visit form ---------- */
