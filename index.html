@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com">
 <title>DSS Visit</title>
 <script>
 /* ===== শুধু এই লাইনটা বদলাবেন: "" এর ভেতরে আপনার /exec ঠিকানা বসান ===== */
@@ -76,7 +77,10 @@ var store = {                                             // the demo never touc
   get: function (k) { try { return DEMO ? mem[k] || null : JSON.parse(localStorage.getItem('dss_' + k)); } catch (e) { return mem[k] || null; } },
   set: function (k, v) { mem[k] = v; if (!DEMO) try { v === null ? localStorage.removeItem('dss_' + k) : localStorage.setItem('dss_' + k, JSON.stringify(v)); } catch (e) { return false; } return true; }
 };
-var S = { ses: store.get('ses'), data: store.get('data'), queue: store.get('queue') || [], tab: 'home', view: 'all', dso: '', find: '', note: '' };
+var S = { ses: store.get('ses'), data: store.get('data'), queue: store.get('queue') || [], tab: 'home', view: 'all', dss: '', dso: '', feed: store.get('feed'), find: '', note: '' };
+
+if (S.data && !S.data.seen) S.data = null;                 // saved by an older version
+var LABEL = { DM: 'DM', DCM: 'DCM' };
 
 /* ---------- small helpers ---------- */
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -145,12 +149,12 @@ function demoFeed() {
   return { ok: true, month: m, ranking: l, winner: { name: 'Test DSS Three', month: y + '-' + ('0' + k).slice(-2), unique: 64, total: 81 }, posts: posts, more: false };
 }
 function demo(action, b) {
-  if (action === 'login') return { ok: true, token: 'demo', dssId: 'DSS-T1', name: 'Test DSS One' };
+  if (action === 'login') return { ok: true, token: 'demo', dssId: 'DSS-T1', name: 'Test DSS One', data: demo('data', {}) };
   if (action === 'visit') {
     var v = b.visit, a = demoData.agents.filter(function (x) { return x.wallet === v.wallet; })[0];
     var d = metres(a.lat, a.lng, v.lat, v.lng), f = d <= 50 ? 'OK' : 'Far';
     if (v.newLocation) f = 'Far';
-    a.visits++; a.lastVisit = stamp(v.at); pics[v.id] = v.photo; demoLikes[v.id] = { likes: 0, liked: false };
+    demoLikes[v.id] = { likes: 0, liked: false };
     demoData.visits.unshift({ id: v.id, at: stamp(v.at), wallet: a.wallet, shop: a.shop, flag: f, distance: d, problems: v.problems });
     return { ok: true, flag: f, distance: d, locationRequested: !!v.newLocation };
   }
@@ -168,20 +172,43 @@ function demo(action, b) {
       for (var j = 1; j <= 5; j++) {
         var n = ag.length + 1, k = {};
         Object.keys(base).forEach(function (p) { var t = Math.round(base[p] * r(.8, 1.2)); k[p] = { t: t, a: Math.round(t * r(.45, 1.1)) }; });
-        var x = { wallet: '018000000' + ('0' + n).slice(-2), shop: 'Test Shop ' + n, name: 'Test Agent ' + n, address: 'Test Bazar ' + i, dso: 'DSO-T' + i,
-          lat: 24.1 + r(-.02, .02), lng: 90.09 + r(-.02, .02), kpi: k, visits: 0, lastVisit: '' };
+        var x = { wallet: '018000000' + ('0' + n).slice(-2), shop: 'Test Shop ' + n, name: 'Test Agent ' + n, address: 'Test Bazar ' + i, dss: 'DSS-T1', dso: 'DSO-T' + i,
+          lat: 24.1 + r(-.02, .02), lng: 90.09 + r(-.02, .02), kpi: k };
         m.push(x); ag.push(x);
       }
-      ds.push({ id: 'DSO-T' + i, name: 'Test DSO ' + i, kpi: sum(m) });
+      ds.push({ dss: 'DSS-T1', id: 'DSO-T' + i, name: 'Test DSO ' + i, kpi: sum(m) });
     }
-    demoData = { ok: true, asOf: stamp(Date.now()), validDistance: 50, dss: { id: 'DSS-T1', name: 'Test DSS One', kpi: sum(ds) }, dsos: ds, agents: ag, visits: [] };
+    demoData = { ok: true, ver: 'demo', role: 'DSS', team: [], seen: {}, asOf: stamp(Date.now()), validDistance: 50, dss: { id: 'DSS-T1', name: 'Test DSS One', kpi: sum(ds) }, dsos: ds, agents: ag, visits: [] };
   }
   return JSON.parse(JSON.stringify(demoData));
 }
 
 /* ---------- sync ---------- */
 var ICON = { home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', agents: 'M4 10v11h16V10M2 10l3-7h14l3 7zM9 21v-6h6v6', visits: 'M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11zM9.5 10l2 2 3.5-4', feed: 'M8 21h8M12 17v4M6 3h12v6a6 6 0 01-12 0zM6 5H3v2a3 3 0 003 3M18 5h3v2a3 3 0 01-3 3' };
-var syncing = false, again = false;
+var syncing = false, again = false, fresh = 0;
+function takeData(d) {
+  if (!d.agents) d.agents = S.data.agents;                 // the server skips the list when it has not changed
+  S.data = d; fresh = Date.now(); store.set('data', d);
+}
+function sent(q, r) {                                      // show the finished visit without asking the server again
+  var v = q.visit, at = stamp(v.at);
+  keepPic(v.id, v.photo);
+  if (S.data && !r.duplicate) {
+    S.data.visits.unshift({ id: v.id, at: at, wallet: v.wallet, shop: q.shop, flag: r.flag, distance: r.distance, problems: v.problems });
+    var s = S.data.seen[v.wallet] || (S.data.seen[v.wallet] = [0, '', '']); s[0]++; if (at > s[1]) { s[1] = at; s[2] = S.data.role === 'DSS' ? '' : S.ses.name; }
+    store.set('data', S.data);
+  }
+  if (S.feed && !S.feed.posts.some(function (p) { return p.id === v.id; })) {
+    S.feed.posts.unshift({ id: v.id, name: S.ses.name, shop: q.shop, at: at, ok: r.flag === 'OK', likes: 0, liked: false }); store.set('feed', S.feed);
+  }
+  feedOld = true;
+}
+/** New facts arrived: redraw, but never while somebody is typing or answering. */
+function refresh() {
+  var e = document.activeElement;
+  if (S.form || (S.ses && e && /INPUT|SELECT|TEXTAREA/.test(e.tagName))) return;
+  draw();
+}
 function sync() {
   if (!S.ses) return Promise.resolve();
   if (syncing) { again = true; return Promise.resolve(); }
@@ -189,7 +216,7 @@ function sync() {
   var list = S.queue.filter(function (q) { return q.dss === S.ses.dssId; });
   var chain = list.reduce(function (p, q) {
     return p.then(function () {
-      return api('visit', { visit: q.visit }).then(function () {
+      return api('visit', { visit: q.visit }).then(function (r) { sent(q, r); 
         S.queue = S.queue.filter(function (x) { return x !== q; }); store.set('queue', S.queue);
       }, function (e) {
         if (e.code === 'BAD') { q.error = e.message; store.set('queue', S.queue); return; }   // keep it, show the reason
@@ -197,12 +224,16 @@ function sync() {
       });
     });
   }, Promise.resolve());
-  return chain.then(function () { return api('data'); }).then(function (d) {
-    S.data = d; store.set('data', d); S.note = '';
+  return chain.then(function () {
+    if (list.length && S.data && Date.now() - fresh < 600000) return null;       // already up to date: no extra trip
+    return api('data', { have: S.data && S.data.agents ? S.data.ver : '' });
+  }).then(function (d) {
+    if (d) takeData(d);
+    S.note = '';
   }).catch(function (e) {
     if (e.code === 'AUTH') { S.ses = null; store.set('ses', null); S.loginMsg = e.message; }
     else S.note = (e.message || 'সমস্যা হয়েছে') + (S.data ? ' আগের তথ্য দেখানো হচ্ছে।' : '');
-  }).then(function () { syncing = false; if (!S.form) draw(); if (again) { again = false; return sync(); } });
+  }).then(function () { syncing = false; refresh(); if (again) { again = false; return sync(); } });
 }
 
 /* ---------- screens ---------- */
@@ -220,13 +251,14 @@ function draw() {
     return '<button data-tab="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICON[t[0]] + '"/></svg>' + t[1] + '</button>';
   }).join('') + '</nav>';
   app.innerHTML = h;
-  on('[data-tab]', 'click', function () { S.tab = this.dataset.tab; S.agent = null; S.done = ''; draw(); scrollTo(0, 0); if (S.tab === 'feed') loadFeed(); });
-  on('#ref', 'click', function () { this.disabled = true; this.textContent = 'আসছে…'; S.done = ''; sync().then(function () { if (S.tab === 'feed') return loadFeed(); }); });
+  on('[data-tab]', 'click', function () { S.tab = this.dataset.tab; S.agent = null; S.done = ''; draw(); scrollTo(0, 0); if (S.tab === 'feed' && (feedOld || Date.now() - feedAt > 60000)) loadFeed(); });
+  on('#ref', 'click', function () { if (document.activeElement) document.activeElement.blur(); this.disabled = true; this.textContent = 'আসছে…'; S.done = ''; sync().then(function () { if (S.tab === 'feed') return loadFeed(); }); });
   on('#more', 'click', function () { this.disabled = true; loadFeed(true); });
   on('[data-like]', 'click', toggleLike);
-  if (S.tab === 'feed') loadPics();
+  if (S.tab === 'feed' && !S.agent) loadPics();
   on('#out', 'click', logout);
   on('#view', 'change', function () { S.view = this.value; draw(); });
+  on('#dsf', 'change', function () { S.dss = this.value; S.dso = ''; draw(); });
   on('#dso', 'change', function () { S.dso = this.value; fill(); });
   on('#find', 'input', function () { S.find = this.value; fill(); });
   on('#back', 'click', function () { S.agent = null; S.done = ''; draw(); });
@@ -235,7 +267,7 @@ function draw() {
 }
 function head() {
   return (DEMO ? '<div class="demo">ডেমো: সব তথ্য নকল, কিছু কোথাও জমা হয় না</div>' : '') +
-    '<header><div><b>' + esc(S.ses ? S.ses.name : 'DSS Visit') + '</b>' +
+    '<header><div><b>' + esc(S.ses ? S.ses.name : 'DSS Visit') + (S.ses && S.data && LABEL[S.data.role] ? ' (' + LABEL[S.data.role] + ')' : '') + '</b>' +
     (S.data && S.ses ? '<small>তথ্য: ' + bn(esc(S.data.asOf)) + '</small>' : '') + '</div>' +
     (S.ses ? '<button id="ref">রিফ্রেশ</button>' : '') + '</header>';
 }
@@ -253,7 +285,9 @@ function login() {
     api(action, { phone: ph, pin: pin }).then(function (r) {
       if (S.data && S.data.dss.id !== r.dssId) { S.data = null; store.set('data', null); }
       S.ses = { token: r.token, dssId: r.dssId, name: r.name }; store.set('ses', S.ses);
-      S.tab = 'home'; S.agent = null; S.form = false; S.feed = null; pics = {}; draw(); sync();
+      S.tab = 'home'; S.view = 'all'; S.dss = S.dso = ''; S.agent = null; S.form = false; S.feed = null; store.set('feed', null); feedAt = 0; pics = {}; picAsked = {};
+      if (r.data) takeData(r.data);
+      draw(); if (!r.data || S.queue.length) sync();
     }).catch(function (e) { say(e.message || 'সমস্যা হয়েছে', 'bad'); $('#in').disabled = false; });
   }
   function say(t, c) { $('#m').innerHTML = '<div class="msg ' + c + '">' + esc(t) + '</div>'; }
@@ -264,7 +298,7 @@ function logout() {
   var left = S.queue.some(function (q) { return q.dss === S.ses.dssId; });
   if (!confirm(left ? 'কিছু ভিজিট পাঠানো বাকি। এই ফোনেই থাকবে, আবার লগইন করলে যাবে। বের হবেন?' : 'বের হবেন?')) return;
   api('logout').catch(function () {});
-  S.ses = null; S.data = null; S.agent = null; S.feed = null; pics = {}; store.set('ses', null); store.set('data', null); draw();
+  S.ses = null; S.data = null; S.agent = null; S.feed = null; pics = {}; picAsked = {}; store.set('ses', null); store.set('data', null); store.set('feed', null); dropPics(); draw();
 }
 function kpis(k) {
   return '<div class="grid">' + Object.keys(P).map(function (p) {
@@ -275,36 +309,41 @@ function kpis(k) {
   }).join('') + '</div>';
 }
 function home() {
-  var d = S.data, o = d.dsos.filter(function (x) { return x.id === S.view; })[0];
+  var d = S.data, boss = d.role !== 'DSS', o = d.team.concat(d.dsos).filter(function (x) { return x.id === S.view; })[0];
+  var opt = function (x) { return '<option value="' + esc(x.id) + '"' + (o === x ? ' selected' : '') + '>' + esc(x.name) + '</option>'; };
   var today = stamp(Date.now()).slice(0, 10), seen = {};
   d.visits.forEach(function (v) { if (v.at.slice(0, 10) === today) seen[v.wallet] = 1; });
   S.queue.forEach(function (q) { if (q.dss === S.ses.dssId && stamp(q.visit.at).slice(0, 10) === today) seen[q.visit.wallet] = 1; });
   return '<div class="today"><span>আজ দোকানে গেছেন</span><b>' + bn(Object.keys(seen).length) + 'টা</b></div>' +
-    '<label class="f" style="margin-top:0"><span>কার হিসাব দেখবেন</span><select id="view"><option value="all">আমার মোট</option>' +
-    d.dsos.map(function (x) { return '<option value="' + esc(x.id) + '"' + (o === x ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') +
+    '<label class="f" style="margin-top:0"><span>কার হিসাব দেখবেন</span><select id="view"><option value="all">' + (boss ? 'পুরো হাউস' : 'আমার মোট') + '</option>' +
+    (boss ? '<optgroup label="DSS">' + d.team.map(opt).join('') + '</optgroup>' + d.team.map(function (t) { return '<optgroup label="' + esc(t.name) + ' এর DSO">' + d.dsos.filter(function (x) { return x.dss === t.id; }).map(opt).join('') + '</optgroup>'; }).join('') :
+    d.dsos.map(opt).join('')) +
     '</select></label>' + kpis((o || d.dss).kpi) + '<button class="big alt" id="out">লগ আউট</button>';
 }
 function dsoName(id) { var x = S.data.dsos.filter(function (o) { return o.id === id; })[0]; return x ? x.name : id; }
 function agents() {
-  return '<label class="f" style="margin-top:0"><span>DSO</span><select id="dso"><option value="">সব DSO</option>' + S.data.dsos.map(function (x) {
+  return (S.data.role !== 'DSS' ? '<label class="f" style="margin-top:0"><span>DSS</span><select id="dsf"><option value="">সব DSS</option>' + S.data.team.map(function (x) {
+    return '<option value="' + esc(x.id) + '"' + (S.dss === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' : '') +
+    '<label class="f" style="margin-top:0"><span>DSO</span><select id="dso"><option value="">সব DSO</option>' + S.data.dsos.filter(function (x) { return !S.dss || x.dss === S.dss; }).map(function (x) {
     return '<option value="' + esc(x.id) + '"' + (S.dso === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') +
     '</select></label><label class="f"><span>খুঁজুন</span><input id="find" type="search" placeholder="দোকানের নাম বা নম্বর" value="' + esc(S.find) + '"></label><div id="list"></div>';
 }
 function fill() {
   var f = en(S.find).trim().toLowerCase();
-  var l = S.data.agents.filter(function (a) { return (!S.dso || a.dso === S.dso) && (!f || (a.shop + ' ' + a.name + ' ' + a.wallet).toLowerCase().indexOf(f) >= 0); });
+  var l = S.data.agents.filter(function (a) { return (!S.dss || a.dss === S.dss) && (!S.dso || a.dso === S.dso) && (!f || (a.shop + ' ' + a.name + ' ' + a.wallet).toLowerCase().indexOf(f) >= 0); });
   $('#list').innerHTML = '<p class="mute">' + bn(l.length) + 'টা এজেন্ট</p>' + l.slice(0, 100).map(function (a) {
     return '<button class="agent" data-w="' + esc(a.wallet) + '"><b>' + esc(a.shop) + '</b><span class="mute">' + esc(a.wallet) + ' · ' + esc(dsoName(a.dso)) + '</span><br><span class="mute">' +
-      (a.lastVisit ? 'শেষ ভিজিট: ' + bn(a.lastVisit) : 'এখনো ভিজিট হয়নি') + '</span></button>';
+      lastText(a.wallet) + '</span></button>';
   }).join('') + (l.length > 100 ? '<p class="mute">প্রথম ১০০টা দেখানো হচ্ছে। বাকিগুলো খুঁজে বের করুন।</p>' : '');
   on('[data-w]', 'click', function () { S.agent = this.dataset.w; S.done = ''; draw(); scrollTo(0, 0); });
 }
+function lastText(w) { var s = S.data.seen[w]; return s ? 'শেষ ভিজিট: ' + bn(s[1]) + (s[2] ? ' · ' + esc(s[2]) : '') : 'এখনো ভিজিট হয়নি'; }
 function getAgent(w) { return S.data.agents.filter(function (a) { return a.wallet === w; })[0]; }
 function agentPage() {
   var a = getAgent(S.agent);
   if (!a) { S.agent = null; return agents(); }
   return '<button class="back" id="back">← এজেন্ট তালিকা</button><div class="card"><h2>' + esc(a.shop) + '</h2><div>' + esc(a.name) + ' · ' + esc(a.wallet) + '</div><div class="mute">' +
-    esc(a.address) + ' · ' + esc(dsoName(a.dso)) + '</div><div class="mute">' + (a.lastVisit ? 'শেষ ভিজিট: ' + bn(a.lastVisit) : 'এখনো ভিজিট হয়নি') +
+    esc(a.address) + ' · ' + esc(dsoName(a.dso)) + '</div><div class="mute">' + lastText(a.wallet) +
     '</div></div><button class="big" id="start" style="margin-bottom:16px">ভিজিট শুরু করুন</button>' + kpis(a.kpi);
 }
 function flagText(f, d) {
@@ -320,29 +359,63 @@ function history(q) {
 }
 
 /* ---------- feed and ranking ---------- */
-var pics = {}, busyPics = false;
+var pics = {}, picJobs = 0, picAsked = {}, feedOld = false, feedAt = 0, db = null;
+/* photos seen once stay on this phone */
+function withDb(fn) {
+  if (DEMO || !window.indexedDB) return;
+  if (db) return fn(db);
+  try {
+    var r = indexedDB.open('dss_photos', 1);
+    r.onupgradeneeded = function () { r.result.createObjectStore('p'); };
+    r.onsuccess = function () { db = r.result; fn(db); };
+    r.onerror = function () {};
+  } catch (e) {}
+}
+function keepPic(id, b) {
+  pics[id] = b;
+  withDb(function (d) {
+    try {
+      var o = d.transaction('p', 'readwrite').objectStore('p'); o.put({ b: b, t: Date.now() }, id);
+      o.count().onsuccess = function () {
+        if (this.result < 250) return;                     // tidy up: drop photos older than 10 days
+        o.openCursor().onsuccess = function () { var c = this.result; if (c) { if (c.value.t < Date.now() - 864e6) c.delete(); c.continue(); } };
+      };
+    } catch (e) {}
+  });
+}
+function savedPic(id) {
+  return new Promise(function (done) {
+    if (DEMO || !window.indexedDB) return done('');
+    setTimeout(function () { done(''); }, 1500);
+    withDb(function (d) { try { var g = d.transaction('p').objectStore('p').get(id); g.onsuccess = function () { done(g.result ? g.result.b : ''); }; g.onerror = function () { done(''); }; } catch (e) { done(''); } });
+  });
+}
+function dropPics() { withDb(function (d) { try { d.transaction('p', 'readwrite').objectStore('p').clear(); } catch (e) {} }); }
 function loadFeed(more) {
   return api('feed', { from: more ? S.feed.posts.length : 0 }).then(function (r) {
     if (more) {
       var have = {}; S.feed.posts.forEach(function (p) { have[p.id] = 1; });
       r.posts = S.feed.posts.concat(r.posts.filter(function (p) { return !have[p.id]; }));
     }
-    S.feed = r; S.feedErr = '';
+    S.feed = r; S.feedErr = ''; feedOld = false; feedAt = Date.now();
+    store.set('feed', { ok: true, month: r.month, ranking: r.ranking, winner: r.winner, more: true, posts: r.posts.slice(0, 10) });
   }).catch(function (e) {
     if (e.code === 'AUTH') { S.ses = null; store.set('ses', null); S.loginMsg = e.message; }
     else S.feedErr = e.message || 'সমস্যা হয়েছে';
-  }).then(function () { if (!S.form && (S.tab === 'feed' || !S.ses)) draw(); });
+  }).then(function () { if (S.tab === 'feed' || !S.ses) refresh(); });
 }
 function monthName(m) { return ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'][Number(m.slice(5)) - 1]; }
 function feedPage() {
   var f = S.feed, err = S.feedErr ? '<div class="msg warn">' + esc(S.feedErr) + '</div>' : '';
   if (!f) return err || '<div class="card">ফিড আসছে…</div>';
-  return err + (f.winner ? '<div class="best">' + monthName(f.winner.month) + ' মাসের সেরা DSS<b>🏆 ' + esc(f.winner.name) + '</b>' + bn(f.winner.unique) + 'টা এজেন্ট, ' + bn(f.winner.total) + 'টা ভিজিট</div>' : '') +
+  return err + (f.winner ? '<div class="best">' + monthName(f.winner.month) + ' মাসের সেরা<b>🏆 ' + esc(f.winner.name) + '</b>' + bn(f.winner.unique) + 'টা এজেন্ট, ' + bn(f.winner.total) + 'টা ভিজিট</div>' : '') +
     '<h2>' + monthName(f.month) + ' মাসের র‍্যাংকিং</h2><ol class="rank">' + f.ranking.map(function (r, i) {
-      return '<li' + (r.me ? ' class="me"' : '') + '><span class="no' + (i < 3 && r.total ? ' n' + (i + 1) : '') + '">' + bn(i + 1) + '</span><span class="who"><b>' + esc(r.name) + (r.me ? ' (আপনি)' : '') +
+      return '<li' + (r.me ? ' class="me"' : '') + '><span class="no' + (i < 3 && r.total ? ' n' + (i + 1) : '') + '">' + bn(i + 1) + '</span><span class="who"><b>' + esc(r.name) + (LABEL[r.role] ? ' · ' + LABEL[r.role] : '') + (r.me ? ' (আপনি)' : '') +
         '</b><span class="mute">আলাদা এজেন্ট ' + bn(r.unique) + ' · মোট ভিজিট ' + bn(r.total) + '</span></span><span class="pts">' + bn(r.score) + '<small>স্কোর</small></span></li>';
     }).join('') + '</ol><details class="mute"><summary>স্কোর কীভাবে হয়?</summary>আলাদা এজেন্টে ৫০ নম্বর, মোট ভিজিটে ৫০ নম্বর। যার সবচেয়ে বেশি, সে পুরো ৫০ পায়। বাকিরা তার তুলনায় পায়। শুধু লোকেশন ঠিক থাকা ভিজিট গোনা হয়। একই দোকানে একদিনে ১টা ভিজিটই ধরা হয়।</details>' +
-    '<h3>ভিজিটের ছবি</h3>' + (f.posts.length ? f.posts.map(function (p) {
+    '<h3>ভিজিটের ছবি</h3>' + S.queue.filter(function (q) { return q.dss === S.ses.dssId; }).reverse().map(function (q) {
+      return '<article class="post"><div><b>' + esc(S.ses.name) + '</b><div class="mute">' + esc(q.shop) + ' · ' + bn(stamp(q.visit.at)) + '</div></div><div class="ph"><img alt="আপনার ছবি" src="data:image/jpeg;base64,' + q.visit.photo + '"></div><div class="mute">পাঠানো হচ্ছে…</div></article>';
+    }).join('') + (f.posts.length ? f.posts.map(function (p) {
       return '<article class="post"><div><b>' + esc(p.name) + '</b><div class="mute">' + esc(p.shop) + ' · ' + bn(p.at) + '</div></div><div class="ph" data-pic="' + esc(p.id) + '">' + picHtml(p) +
         '</div><div><button class="like" data-like="' + esc(p.id) + '" aria-pressed="' + p.liked + '">' + likeText(p) + '</button></div></article>';
     }).join('') : '<div class="card">এখনো কোনো ছবি নেই। প্রথম ছবিটা আপনিই দিন।</div>') + (f.more ? '<button class="big alt" id="more">আরও দেখুন</button>' : '');
@@ -350,18 +423,33 @@ function feedPage() {
 function likeText(p) { return (p.liked ? '♥' : '♡') + ' লাইক ' + bn(p.likes); }
 function picHtml(p) { return pics[p.id] === undefined ? 'ছবি আসছে…' : pics[p.id] ? '<img alt="' + esc(p.shop) + ' দোকানের ছবি" src="data:image/jpeg;base64,' + pics[p.id] + '">' : 'ছবি পাওয়া যায়নি'; }
 function loadPics() {
-  if (busyPics || !S.feed || S.tab !== 'feed') return;
-  var need = S.feed.posts.filter(function (p) { return pics[p.id] === undefined; }).slice(0, 4);
-  if (!need.length) return;
-  busyPics = true;
+  if (!S.feed || S.tab !== 'feed') return;
+  S.feed.posts.forEach(function (p) {                      // first look on the phone, then ask the server
+    if (pics[p.id] !== undefined || picAsked[p.id]) return;
+    picAsked[p.id] = 1;
+    savedPic(p.id).then(function (b) { if (b) { pics[p.id] = b; showPic(p); } else picAsked[p.id] = 2; morePics(); });
+  });
+  morePics();
+}
+function morePics() {                                      // three small requests side by side
+  while (picJobs < 3 && S.feed && S.tab === 'feed') {
+    var need = S.feed.posts.filter(function (p) { return pics[p.id] === undefined && picAsked[p.id] === 2; }).slice(0, 2);
+    if (!need.length) return;
+    picJobs++; askPics(need);
+  }
+}
+function askPics(need) {
+  need.forEach(function (p) { picAsked[p.id] = 3; });
   api('photos', { ids: need.map(function (p) { return p.id; }) }).then(function (r) {
     need.forEach(function (p) {
-      pics[p.id] = /^[A-Za-z0-9+\/=]+$/.test(r.photos[p.id] || '') ? r.photos[p.id] : '';
-      var el = $('[data-pic="' + p.id + '"]'); if (el) el.innerHTML = picHtml(p);
+      var b = /^[A-Za-z0-9+\/=]+$/.test(r.photos[p.id] || '') ? r.photos[p.id] : '';
+      if (b) keepPic(p.id, b); else pics[p.id] = '';
+      showPic(p);
     });
-    busyPics = false; loadPics();
-  }).catch(function () { busyPics = false; });
+    picJobs--; morePics();
+  }).catch(function () { picJobs--; need.forEach(function (p) { delete picAsked[p.id]; }); });
 }
+function showPic(p) { var el = $('[data-pic="' + p.id + '"]'); if (el) el.innerHTML = picHtml(p); }
 function toggleLike() {
   var id = this.dataset.like, btn = this, p = S.feed.posts.filter(function (x) { return x.id === id; })[0];
   function flip() { p.liked = !p.liked; p.likes += p.liked ? 1 : -1; btn.setAttribute('aria-pressed', p.liked); btn.textContent = likeText(p); }
@@ -375,10 +463,11 @@ function shrink(file) {                                    // small JPEG, hidden
     var u = URL.createObjectURL(file), im = new Image();
     im.onerror = function () { URL.revokeObjectURL(u); fail(); };
     im.onload = function () {
-      var k = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+      var k = Math.min(1, 720 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
       c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
-      done(c.toDataURL('image/jpeg', 0.65).split(',')[1]);
+      var b = c.toDataURL('image/jpeg', 0.6).split(',')[1];
+      done(b.length < 95000 ? b : c.toDataURL('image/jpeg', 0.4).split(',')[1]);
     };
     im.src = u;
   });
@@ -386,11 +475,15 @@ function shrink(file) {                                    // small JPEG, hidden
 function yn(name, q) {
   return '<fieldset><legend>' + q + '</legend><div class="yn"><label><input type="radio" name="' + name + '" value="1"><span>হ্যাঁ</span></label><label><input type="radio" name="' + name + '" value="0"><span>না</span></label></div></fieldset>';
 }
+function askAbout(a) {                                     // changes on every visit, and only among targets this agent has
+  var has = ROTATE.filter(function (p) { return a.kpi[p] && a.kpi[p].t > 0; }), l = has.length ? has : ROTATE, s = S.data.seen[a.wallet];
+  return l[((s ? s[0] : 0) + Number(a.wallet.slice(-2))) % l.length];
+}
 function form(w) {
-  var a = getAgent(w), pos = null, photo = '', tp = ROTATE[(a.visits + Number(a.wallet.slice(-2)) || 0) % ROTATE.length], tk = a.kpi[tp];
+  var a = getAgent(w), pos = null, photo = '', tp = askAbout(a), tk = a.kpi[tp];
   S.form = true;
-  app.innerHTML = head().replace('<button id="ref">রিফ্রেশ</button>', '') + '<main><button class="back" id="cancel">← বাতিল</button><h2>' + esc(a.shop) + '</h2><div class="card" id="gps" role="status"></div><div class="card" id="fm" hidden>' +
-    '<fieldset><legend>দোকানের ছবি তুলুন<br><span class="mute">সব DSS এই ছবি দেখবে। কাস্টমারের মুখ, ফোন নম্বর বা লেনদেনের খাতা যেন ছবিতে না আসে।</span></legend><div style="clear:both"><div id="pic"></div><label class="shot"><input type="file" id="cam" accept="image/*" capture="environment" aria-label="ছবি তুলুন"><span class="big alt" id="camt">ছবি তুলুন</span></label></div></fieldset>' +
+  app.innerHTML = head().replace('<button id="ref">রিফ্রেশ</button>', '') + '<main><button class="back" id="cancel">← বাতিল</button><h2>' + esc(a.shop) + '</h2><div class="card" id="gps" role="status"></div><div class="card" id="fm">' +
+    '<fieldset><legend>দোকানের ছবি তুলুন<br><span class="mute">অ্যাপের সবাই এই ছবি দেখবে। কাস্টমারের মুখ, ফোন নম্বর বা লেনদেনের খাতা যেন ছবিতে না আসে।</span></legend><div style="clear:both"><div id="pic"></div><label class="shot"><input type="file" id="cam" accept="image/*" capture="environment" aria-label="ছবি তুলুন"><span class="big alt" id="camt">ছবি তুলুন</span></label></div></fieldset>' +
     yn('dso7', 'DSO কি সপ্তাহে ৭ দিনই আসে?') +
     yn('comm', 'এজেন্ট কি নতুন কমিউনিকেশন পেয়েছে?') +
     yn('knowsTarget', 'এজেন্ট কি তার ' + P[tp] + ' টার্গেট জানে?' + (tk ? '<br><span class="mute">টার্গেট ' + num(tk.t) + ', হয়েছে ' + num(tk.a) + '</span>' : '')) +
@@ -414,8 +507,8 @@ function form(w) {
   locate();
 
   function locate() {
-    pos = null; $('#fm').hidden = true;
-    $('#gps').innerHTML = 'GPS লোকেশন নেওয়া হচ্ছে… একটু দাঁড়ান।';
+    pos = null;
+    $('#gps').innerHTML = '<b>GPS লোকেশন নেওয়া হচ্ছে…</b><div class="mute">এর মধ্যে নিচের প্রশ্নের উত্তর দিতে পারেন।</div>';
     if (!navigator.geolocation) return bad('এই ব্রাউজারে GPS চলে না। Chrome বা Safari-তে খুলুন।');
     navigator.geolocation.getCurrentPosition(function (g) {
       if (!S.form || !$('#gps')) return;
@@ -439,11 +532,12 @@ function form(w) {
     if (!sharp) h += '<div class="msg warn">GPS দুর্বল (±' + num(pos.accuracy) + ' মিটার)। খোলা জায়গায় গিয়ে আবার নিন।</div>';
     if (!ok && sharp) h += '<fieldset style="border:0;padding-bottom:0"><legend>দোকান কি এখানেই, যেখানে আপনি দাঁড়িয়ে আছেন?</legend><div class="yn"><label><input type="radio" name="here" value="1"><span>হ্যাঁ, এখানেই</span></label><label><input type="radio" name="here" value="0"><span>না</span></label></div><p class="mute" style="margin:8px 0 0">"হ্যাঁ" দিলে নতুন লোকেশন TO-র কাছে যাবে। তিনি অনুমোদন দিলে বদলাবে।</p></fieldset>';
     h += ok && sharp ? '' : '<button class="big alt" id="again" style="margin-top:10px">GPS আবার নিন</button>';
-    $('#gps').innerHTML = h; $('#fm').hidden = false; on('#again', 'click', locate);
+    $('#gps').innerHTML = h; on('#again', 'click', locate);
     pos.ask = !ok && sharp;
   }
   function val(n) { var e = $('input[name=' + n + ']:checked'); return e ? e.value === '1' : null; }
   function send() {
+    if (!pos) { $('#m').innerHTML = '<div class="msg bad">GPS লোকেশন এখনো আসেনি। উপরে দেখুন।</div>'; return; }
     var v = { id: newId(), wallet: a.wallet, lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy, at: pos.at, targetParam: tp, promise: {}, photo: photo, problems: $('#prob').value.trim() };
     var miss = pos.ask && val('here') === null;
     ['dso7', 'comm', 'knowsTarget', 'b2b', 'posm'].forEach(function (n) {
@@ -458,7 +552,7 @@ function form(w) {
     if (!photo || miss || wrong) { $('#m').innerHTML = '<div class="msg bad">' + (!photo ? 'আগে দোকানের ছবি তুলুন।' : miss ? 'সব প্রশ্নের উত্তর দিন' + (pos.ask && val('here') === null ? ' (উপরের লোকেশনের প্রশ্নটাও)' : '') + '।' : 'কথা দেওয়ার ঘরে শুধু সংখ্যা লিখুন।') + '</div>'; return; }
     v.newLocation = pos.ask && val('here') === true;
     S.queue.push({ dss: S.ses.dssId, shop: a.shop, visit: v }); var saved = store.set('queue', S.queue);   // saved on the phone first
-    S.form = false; S.agent = null; S.tab = 'visits'; S.done = 'ভিজিট নেওয়া হয়েছে।' + (saved === false ? ' ফোনে জায়গা কম: পাঠানো শেষ না হওয়া পর্যন্ত এই পেজ বন্ধ করবেন না।' : ''); S.feed = null; draw(); scrollTo(0, 0); sync();
+    S.form = false; S.agent = null; S.tab = 'visits'; S.done = 'ভিজিট নেওয়া হয়েছে।' + (saved === false ? ' ফোনে জায়গা কম: পাঠানো শেষ না হওয়া পর্যন্ত এই পেজ বন্ধ করবেন না।' : ''); draw(); scrollTo(0, 0); sync();
   }
 }
 
