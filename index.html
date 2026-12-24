@@ -146,7 +146,6 @@ function demoFeed() {
 }
 function demo(action, b) {
   if (action === 'login') return { ok: true, token: 'demo', dssId: 'DSS-T1', name: 'Test DSS One' };
-  if (action === 'register') return { ok: true, message: 'ডেমো: এখন যেকোনো নম্বর ও ৪ সংখ্যার PIN দিয়ে ঢুকুন।' };
   if (action === 'visit') {
     var v = b.visit, a = demoData.agents.filter(function (x) { return x.wallet === v.wallet; })[0];
     var d = metres(a.lat, a.lng, v.lat, v.lng), f = d <= 50 ? 'OK' : 'Far';
@@ -241,26 +240,24 @@ function head() {
     (S.ses ? '<button id="ref">রিফ্রেশ</button>' : '') + '</header>';
 }
 function login() {
-  app.innerHTML = head() + '<main><div class="card"><h2>লগইন</h2><p class="mute">প্রথমবার হলে নিজের ৪ সংখ্যার PIN লিখে "PIN সেট করুন" চাপুন। TO অনুমোদন দিলে "ঢুকুন" চাপুন।</p>' +
+  app.innerHTML = head() + '<main><div class="card"><h2>লগইন</h2><p class="mute">আপনার TO যে ফোন নম্বর আর PIN দিয়েছেন, সেটা লিখুন। PIN ভুলে গেলে TO-কে জানান।</p>' +
     '<label class="f"><span>ফোন নম্বর</span><input id="ph" type="tel" inputmode="numeric" autocomplete="tel" maxlength="14"></label>' +
     '<label class="f"><span>৪ সংখ্যার PIN</span><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label>' +
     '<div id="m" role="alert">' + (S.loginMsg ? '<div class="msg warn">' + esc(S.loginMsg) + '</div>' : '') + '</div>' +
-    '<button class="big" id="in">ঢুকুন</button><button class="big alt" id="reg">PIN সেট করুন</button></div></main>';
+    '<button class="big" id="in">ঢুকুন</button></div></main>';
   S.loginMsg = '';
   function go(action) {
     var ph = en($('#ph').value).replace(/\D/g, ''), pin = en($('#pin').value);
     if (ph.length < 10 || !/^\d{4}$/.test(pin)) return say('ফোন নম্বর আর ৪ সংখ্যার PIN ঠিকভাবে লিখুন।', 'bad');
-    $('#in').disabled = $('#reg').disabled = true; say('অপেক্ষা করুন…', '');
+    $('#in').disabled = true; say('অপেক্ষা করুন…', '');
     api(action, { phone: ph, pin: pin }).then(function (r) {
-      if (action === 'register') { say(r.message, ''); $('#in').disabled = $('#reg').disabled = false; return; }
       if (S.data && S.data.dss.id !== r.dssId) { S.data = null; store.set('data', null); }
       S.ses = { token: r.token, dssId: r.dssId, name: r.name }; store.set('ses', S.ses);
       S.tab = 'home'; S.agent = null; S.form = false; S.feed = null; pics = {}; draw(); sync();
-    }).catch(function (e) { say(e.message || 'সমস্যা হয়েছে', 'bad'); $('#in').disabled = $('#reg').disabled = false; });
+    }).catch(function (e) { say(e.message || 'সমস্যা হয়েছে', 'bad'); $('#in').disabled = false; });
   }
   function say(t, c) { $('#m').innerHTML = '<div class="msg ' + c + '">' + esc(t) + '</div>'; }
   on('#in', 'click', function () { go('login'); });
-  on('#reg', 'click', function () { go('register'); });
   on('#pin', 'keydown', function (e) { if (e.key === 'Enter') go('login'); });
 }
 function logout() {
